@@ -153,12 +153,76 @@
             background-color: #00ff66 !important;
             color: #000 !important;
         }
+
+        /* --- BUSCADOR ARCHIVE.ORG --- */
+        .barra-superior-archive {
+            display: flex;
+            justify-content: flex-start;
+            margin-bottom: 10px;
+        }
+        .modal-archive {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 10000;
+            background: rgba(0,0,0,0.82);
+            padding: 20px;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+        .modal-archive.visible { display: flex; align-items: flex-start; justify-content: center; }
+        .ventana-archive {
+            width: min(850px, 100%);
+            margin: 25px auto;
+            padding: 18px;
+            background: #1e1e1e;
+            border: 1px solid #00ff66;
+            border-radius: 6px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.8);
+        }
+        .encabezado-archive {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .encabezado-archive h3 { margin: 0; }
+        .fila-busqueda-archive { display: flex; gap: 8px; }
+        .fila-busqueda-archive input { flex: 1; min-width: 0; }
+        .estado-archive { color: #aaa; font-size: 12px; margin: 8px 0; }
+        .resultados-archive {
+            max-height: 48vh;
+            overflow: auto;
+            border: 1px solid #333;
+            margin-top: 10px;
+        }
+        .tabla-archive { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .tabla-archive th, .tabla-archive td {
+            padding: 8px;
+            border-bottom: 1px solid #333;
+            text-align: left;
+            vertical-align: top;
+            overflow-wrap: anywhere;
+        }
+        .tabla-archive th { position: sticky; top: 0; background: #101010; color: #00ff66; }
+        .tabla-archive a { color: #00ff66; }
+        .acciones-archive { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+        .btn-cerrar-archive { font-size: 20px; line-height: 1; padding: 4px 9px; }
+        @media (max-width: 600px) {
+            .fila-busqueda-archive { flex-direction: column; }
+            .resultados-archive { max-height: 55vh; }
+            .tabla-archive { font-size: 11px; }
+        }
     </style>
 </head>
 <body>
 
     <!-- Módulo Reproductor Principal -->
     <div class="seccion">
+        <div class="barra-superior-archive">
+            <button class="btn-accion" type="button" onclick="abrirBuscadorArchive()">BUSCAR EN ARCHIVE</button>
+        </div>
         <div class="pantalla-winamp">
             <h2 id="info-pista">WINAMP // SELECCIONAR PISTA</h2>
             <canvas id="visualizador" width="600" height="80"></canvas>
@@ -173,6 +237,30 @@
             <button onclick="saltarTiempo(10)">+10S</button>
             <button onclick="cambiarTema(1)">SIG &gt;&gt;</button>
             <button id="btn-aleatorio" onclick="toggleAleatorio()">ALEATORIO</button>
+        </div>
+    </div>
+
+
+    <!-- Ventana flotante: buscador de Internet Archive -->
+    <div id="modal-archive" class="modal-archive" onclick="cerrarBuscadorArchiveDesdeFondo(event)">
+        <div class="ventana-archive" role="dialog" aria-modal="true" aria-labelledby="titulo-archive">
+            <div class="encabezado-archive">
+                <h3 id="titulo-archive">BUSCAR EN ARCHIVE.ORG</h3>
+                <button class="btn-accion btn-cerrar-archive" type="button" onclick="cerrarBuscadorArchive()" aria-label="Cerrar">×</button>
+            </div>
+            <p style="font-size:12px;color:#aaa;margin-top:0;">Ingresá un artista, banda o género. La búsqueda consulta publicaciones clasificadas como audio.</p>
+            <div class="fila-busqueda-archive">
+                <input type="text" id="consulta-archive" placeholder="Ej.: rock nacional argentino, Soda Stereo..." onkeydown="if(event.key === 'Enter') buscarEnArchive()">
+                <button class="btn-accion" type="button" id="btn-buscar-archive" onclick="buscarEnArchive()">BUSCAR</button>
+            </div>
+            <div id="estado-archive" class="estado-archive">Esperando una búsqueda.</div>
+            <input type="text" id="filtro-resultados-archive" placeholder="Filtrar resultados por artista, álbum o identifier..." oninput="filtrarResultadosArchive()" style="display:none;">
+            <div id="resultados-archive" class="resultados-archive" style="display:none;"></div>
+            <div class="acciones-archive">
+                <button class="btn-accion" type="button" id="btn-descargar-archive" onclick="descargarResultadosArchive()" disabled>DESCARGAR CSV</button>
+                <button class="btn-accion" type="button" onclick="limpiarResultadosArchive()">LIMPIAR</button>
+            </div>
+            <p style="font-size:11px;color:#888;margin-bottom:0;">El CSV se puede abrir con Excel y filtrar por sus columnas. Los identificadores quedan para que elijas manualmente cuáles incorporar a lista.json.</p>
         </div>
     </div>
 
@@ -282,6 +370,174 @@
             canvasCtx.lineTo(canvas.width, canvas.height / 2);
             canvasCtx.stroke();
         }
+
+
+        // --- BUSCADOR DIRECTO EN INTERNET ARCHIVE ---
+        let resultadosArchive = [];
+
+        function abrirBuscadorArchive() {
+            const modal = document.getElementById('modal-archive');
+            modal.classList.add('visible');
+            document.getElementById('consulta-archive').focus();
+        }
+
+        function cerrarBuscadorArchive() {
+            document.getElementById('modal-archive').classList.remove('visible');
+        }
+
+        function cerrarBuscadorArchiveDesdeFondo(event) {
+            if (event.target.id === 'modal-archive') cerrarBuscadorArchive();
+        }
+
+        function limpiarResultadosArchive() {
+            resultadosArchive = [];
+            document.getElementById('estado-archive').textContent = 'Esperando una búsqueda.';
+            document.getElementById('resultados-archive').innerHTML = '';
+            document.getElementById('resultados-archive').style.display = 'none';
+            document.getElementById('filtro-resultados-archive').style.display = 'none';
+            document.getElementById('filtro-resultados-archive').value = '';
+            document.getElementById('btn-descargar-archive').disabled = true;
+        }
+
+        function textoArchive(valor) {
+            if (Array.isArray(valor)) return valor.join(', ');
+            if (valor === undefined || valor === null) return '';
+            return String(valor);
+        }
+
+        async function buscarEnArchive() {
+            const consulta = document.getElementById('consulta-archive').value.trim();
+            const estado = document.getElementById('estado-archive');
+            const boton = document.getElementById('btn-buscar-archive');
+
+            if (!consulta) {
+                estado.textContent = 'Ingresá un artista, banda o género para buscar.';
+                return;
+            }
+
+            boton.disabled = true;
+            boton.textContent = 'BUSCANDO...';
+            limpiarResultadosArchive();
+            estado.textContent = 'Consultando Internet Archive...';
+
+            try {
+                // Se busca la frase en los metadatos de los elementos de audio.
+                const frase = consulta.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                const parametros = new URLSearchParams();
+                parametros.set('q', `mediatype:audio AND "${frase}"`);
+                ['identifier', 'title', 'creator', 'date', 'year', 'language', 'subject', 'description', 'downloads', 'mediatype'].forEach(campo => {
+                    parametros.append('fl[]', campo);
+                });
+                parametros.set('rows', '500');
+                parametros.set('page', '1');
+                parametros.set('output', 'json');
+
+                const respuesta = await fetch(`https://archive.org/advancedsearch.php?${parametros.toString()}`);
+                if (!respuesta.ok) throw new Error(`Internet Archive respondió con estado ${respuesta.status}.`);
+                const datos = await respuesta.json();
+                if (!datos.response || !Array.isArray(datos.response.docs)) {
+                    throw new Error('La respuesta de Archive.org no tiene el formato esperado.');
+                }
+
+                // Normalizar y quitar identifiers repetidos.
+                const vistos = new Set();
+                resultadosArchive = datos.response.docs
+                    .filter(item => item.identifier && !vistos.has(item.identifier) && vistos.add(item.identifier))
+                    .map(item => ({
+                        artista: textoArchive(item.creator),
+                        album: textoArchive(item.title),
+                        anio: textoArchive(item.year || item.date),
+                        idioma: textoArchive(item.language),
+                        identifier: textoArchive(item.identifier),
+                        tipo: textoArchive(item.mediatype),
+                        etiquetas: textoArchive(item.subject),
+                        descargas: textoArchive(item.downloads),
+                        url: `https://archive.org/details/${encodeURIComponent(item.identifier)}`
+                    }));
+
+                const total = datos.response.numFound || resultadosArchive.length;
+                estado.textContent = `Encontrados: ${total}. Se muestran ${resultadosArchive.length} resultados (máximo 500 por búsqueda).`;
+                if (resultadosArchive.length) {
+                    document.getElementById('filtro-resultados-archive').style.display = 'block';
+                    document.getElementById('btn-descargar-archive').disabled = false;
+                    renderizarResultadosArchive(resultadosArchive);
+                } else {
+                    document.getElementById('resultados-archive').style.display = 'block';
+                    document.getElementById('resultados-archive').textContent = 'No se encontraron resultados. Probá con otra palabra o con el nombre de la banda.';
+                }
+            } catch (error) {
+                console.error('Error en búsqueda de Archive.org:', error);
+                estado.textContent = `No se pudo completar la búsqueda: ${error.message}. Si abriste Listamus como archivo local, probá ejecutarlo desde un servidor local o verificá la conexión.`;
+            } finally {
+                boton.disabled = false;
+                boton.textContent = 'BUSCAR';
+            }
+        }
+
+        function renderizarResultadosArchive(lista) {
+            const contenedor = document.getElementById('resultados-archive');
+            contenedor.style.display = 'block';
+            contenedor.innerHTML = '';
+            const tabla = document.createElement('table');
+            tabla.className = 'tabla-archive';
+            tabla.innerHTML = '<thead><tr><th>ARTISTA</th><th>ÁLBUM / TÍTULO</th><th>AÑO</th><th>IDENTIFIER</th><th>ARCHIVE</th></tr></thead>';
+            const cuerpo = document.createElement('tbody');
+
+            lista.forEach(item => {
+                const fila = document.createElement('tr');
+                [item.artista || 'Sin artista', item.album || 'Sin título', item.anio, item.identifier].forEach(valor => {
+                    const celda = document.createElement('td');
+                    celda.textContent = valor;
+                    fila.appendChild(celda);
+                });
+                const celdaEnlace = document.createElement('td');
+                const enlace = document.createElement('a');
+                enlace.href = item.url;
+                enlace.target = '_blank';
+                enlace.rel = 'noopener noreferrer';
+                enlace.textContent = 'VER';
+                celdaEnlace.appendChild(enlace);
+                fila.appendChild(celdaEnlace);
+                cuerpo.appendChild(fila);
+            });
+            tabla.appendChild(cuerpo);
+            contenedor.appendChild(tabla);
+        }
+
+        function filtrarResultadosArchive() {
+            const filtro = document.getElementById('filtro-resultados-archive').value.toLowerCase().trim();
+            const filtrados = resultadosArchive.filter(item =>
+                [item.artista, item.album, item.identifier, item.anio, item.idioma, item.etiquetas]
+                    .join(' ').toLowerCase().includes(filtro)
+            );
+            renderizarResultadosArchive(filtrados);
+            document.getElementById('estado-archive').textContent = `Mostrando ${filtrados.length} de ${resultadosArchive.length} resultados.`;
+        }
+
+        function descargarResultadosArchive() {
+            if (!resultadosArchive.length) return;
+            const encabezados = ['artista', 'album', 'anio', 'idioma', 'identifier', 'tipo', 'etiquetas', 'descargas', 'url'];
+            const escaparCSV = valor => `"${String(valor ?? '').replace(/"/g, '""')}"`;
+            const filas = [encabezados.map(escaparCSV).join(';')];
+            resultadosArchive.forEach(item => {
+                filas.push(encabezados.map(campo => escaparCSV(item[campo])).join(';'));
+            });
+            const contenido = '\uFEFF' + filas.join('\r\n');
+            const archivo = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(archivo);
+            const enlace = document.createElement('a');
+            enlace.href = url;
+            enlace.download = `archive_resultados_${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        // Permitir cerrar la ventana flotante con Escape.
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') cerrarBuscadorArchive();
+        });
 
         // --- CARGA DE DATOS Y CATÁLOGO AGRUPADO POR ARTISTA ---
         fetch('lista.json')
